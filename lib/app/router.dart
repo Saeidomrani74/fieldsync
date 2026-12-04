@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/auth/presentation/bloc/login_bloc.dart';
+import '../features/auth/presentation/login_screen.dart';
 import 'auth_state.dart';
 
 GoRouter createAppRouter({
   required AuthStateListenable authState,
+  required LoginBloc Function() createLoginBloc,
   required Widget home,
 }) {
   return GoRouter(
@@ -28,7 +32,10 @@ GoRouter createAppRouter({
       GoRoute(path: '/', builder: (context, state) => home),
       GoRoute(
         path: '/login',
-        builder: (context, state) => _LoginPage(authState: authState),
+        builder: (context, state) => BlocProvider(
+          create: (_) => createLoginBloc(),
+          child: const LoginScreen(),
+        ),
       ),
       GoRoute(
         path: '/tasks/:taskId',
@@ -53,25 +60,6 @@ String _safeReturnTarget(String? from) {
     return '/';
   }
   return from;
-}
-
-class _LoginPage extends StatelessWidget {
-  const _LoginPage({required this.authState});
-
-  final AuthStateListenable authState;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Login')),
-      body: Center(
-        child: ElevatedButton(
-          onPressed: authState.markAuthenticated,
-          child: const Text('Sign in'),
-        ),
-      ),
-    );
-  }
 }
 
 class _TaskPage extends StatelessWidget {

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'app/auth_state.dart';
 import 'app/di.dart';
 import 'app/router.dart';
+import 'features/auth/presentation/bloc/login_bloc.dart';
 import 'features/sync/domain/sync_repository.dart';
 import 'features/sync/domain/sync_status.dart';
 import 'features/sync/presentation/bloc/sync_event.dart';
@@ -30,6 +31,7 @@ class _MyAppState extends State<MyApp> {
   late final AuthState _authState = widget.authState ?? AuthState();
   late final GoRouter _router = createAppRouter(
     authState: _authState,
+    createLoginBloc: () => getIt<LoginBloc>(param1: _authState),
     home: const MyHomePage(title: 'Field Sync Home Page'),
   );
 
