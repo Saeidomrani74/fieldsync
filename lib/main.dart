@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
+import 'app/auth_state.dart';
 import 'app/di.dart';
+import 'app/router.dart';
 import 'features/sync/domain/sync_repository.dart';
 import 'features/sync/domain/sync_status.dart';
 import 'features/sync/presentation/bloc/sync_event.dart';
@@ -14,15 +17,37 @@ void main() {
   runApp(const MyApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class MyApp extends StatefulWidget {
+  const MyApp({super.key, this.authState});
+
+  final AuthState? authState;
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  late final AuthState _authState = widget.authState ?? AuthState();
+  late final GoRouter _router = createAppRouter(
+    authState: _authState,
+    home: const MyHomePage(title: 'Field Sync Home Page'),
+  );
+
+  @override
+  void dispose() {
+    _router.dispose();
+    if (widget.authState == null) {
+      _authState.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return MaterialApp.router(
       title: 'Field Sync',
       theme: ThemeData(colorScheme: .fromSeed(seedColor: Colors.deepPurple)),
-      home: const MyHomePage(title: 'Field Sync Home Page'),
+      routerConfig: _router,
     );
   }
 }
