@@ -147,4 +147,126 @@ void main() {
     final items = await db.select(db.outboxItems).get();
     expect(items.map((item) => item.status), ['pending', 'poison']);
   });
+
+  test('applies delta upserts and advances the sync cursor', () async {
+    final store = WorkOrderLocalStore(db);
+    final updatedAt = DateTime.utc(2026, 12, 4);
+
+    await store.applyDeltaPage(
+      changes: [
+        WorkOrderDeltaUpsert(
+          id: 'work-order-1',
+          title: 'Inspect pump',
+          status: 'open',
+          notes: 'Check the pressure',
+          serverVersion: 3,
+          updatedAt: updatedAt,
+        ),
+      ],
+      newLastSequence: 12,
+    );
+
+    final workOrder = (await store.getActiveWorkOrders()).single;
+    expect(workOrder.id, 'work-order-1');
+    expect(workOrder.title, 'Inspect pump');
+    expect(workOrder.serverVersion, 3);
+    expect(workOrder.updatedAt.isAtSameMomentAs(updatedAt), isTrue);
+    expect(workOrder.deletedAt, equals(null));
+    expect(workOrder.syncState, 'synced');
+    expect(await store.getLastSequence(), 12);
+  });
+
+  test('rejects a backward cursor without changing last_seq', () async {
+    final store = WorkOrderLocalStore(db);
+    await store.applyDeltaPage(changes: const [], newLastSequence: 12);
+
+    await expectLater(
+      store.applyDeltaPage(changes: const [], newLastSequence: 11),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(await store.getLastSequence(), 12);
+  });
+
+  test('tombstones are retained but hidden from active work orders', () async {
+    final store = WorkOrderLocalStore(db);
+    await store.applyDeltaPage(
+      changes: [
+        WorkOrderDeltaUpsert(
+          id: 'work-order-1',
+          title: 'Inspect pump',
+          status: 'open',
+          notes: 'Check the pressure',
+          serverVersion: 3,
+          updatedAt: DateTime.utc(2026, 12, 4),
+        ),
+      ],
+      newLastSequence: 12,
+    );
+    final deletedAt = DateTime.utc(2026, 12, 5);
+
+    await store.applyDeltaPage(
+      changes: [
+        WorkOrderDeltaTombstone(
+          id: 'work-order-1',
+          serverVersion: 4,
+          deletedAt: deletedAt,
+        ),
+      ],
+      newLastSequence: 13,
+    );
+
+    expect(await store.getActiveWorkOrders(), isEmpty);
+    expect(
+      (await db.select(db.workOrders).getSingle()).deletedAt!.isAtSameMomentAs(
+        deletedAt,
+      ),
+      isTrue,
+    );
+    expect(await store.getLastSequence(), 13);
+  });
+
+  test(
+    'rolls back delta changes and cursor when a page fails mid-apply',
+    () async {
+      final store = WorkOrderLocalStore(db);
+      await store.applyDeltaPage(changes: const [], newLastSequence: 5);
+      await db.customStatement('''
+      CREATE TRIGGER reject_work_order_delta
+      BEFORE INSERT ON work_orders
+      WHEN NEW.id = 'work-order-fail'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced delta failure');
+      END
+    ''');
+
+      await expectLater(
+        store.applyDeltaPage(
+          changes: [
+            WorkOrderDeltaUpsert(
+              id: 'work-order-1',
+              title: 'Inspect pump',
+              status: 'open',
+              notes: '',
+              serverVersion: 1,
+              updatedAt: DateTime.utc(2026, 12, 4),
+            ),
+            WorkOrderDeltaUpsert(
+              id: 'work-order-fail',
+              title: 'Fail',
+              status: 'open',
+              notes: '',
+              serverVersion: 1,
+              updatedAt: DateTime.utc(2026, 12, 4),
+            ),
+          ],
+          newLastSequence: 7,
+        ),
+        throwsA(anything),
+      );
+
+      expect(await store.getActiveWorkOrders(), isEmpty);
+      expect(await store.getLastSequence(), 5);
+    },
+  );
 }

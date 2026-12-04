@@ -121,11 +121,122 @@ class WorkOrderLocalStore {
     });
   }
 
+  Future<void> applyDeltaPage({
+    required List<WorkOrderDelta> changes,
+    required int newLastSequence,
+  }) async {
+    await _db.transaction(() async {
+      final currentLastSequence = await getLastSequence();
+      if (newLastSequence < currentLastSequence) {
+        throw StateError(
+          'Cannot move sync cursor backwards from $currentLastSequence '
+          'to $newLastSequence',
+        );
+      }
+
+      for (final change in changes) {
+        switch (change) {
+          case WorkOrderDeltaUpsert():
+            await _db
+                .into(_db.workOrders)
+                .insertOnConflictUpdate(
+                  WorkOrdersCompanion.insert(
+                    id: change.id,
+                    title: change.title,
+                    status: change.status,
+                    notes: change.notes,
+                    serverVersion: Value(change.serverVersion),
+                    updatedAt: change.updatedAt,
+                    deletedAt: const Value(null),
+                    syncState: const Value('synced'),
+                  ),
+                );
+          case WorkOrderDeltaTombstone():
+            await _db
+                .into(_db.workOrders)
+                .insertOnConflictUpdate(
+                  WorkOrdersCompanion.insert(
+                    id: change.id,
+                    title: '',
+                    status: '',
+                    notes: '',
+                    serverVersion: Value(change.serverVersion),
+                    updatedAt: change.deletedAt,
+                    deletedAt: Value(change.deletedAt),
+                    syncState: const Value('synced'),
+                  ),
+                );
+        }
+      }
+
+      await _db
+          .into(_db.syncMeta)
+          .insertOnConflictUpdate(
+            SyncMetaCompanion.insert(
+              key: 'last_seq',
+              value: newLastSequence.toString(),
+            ),
+          );
+    });
+  }
+
+  Future<int> getLastSequence() async {
+    final meta = await (_db.select(
+      _db.syncMeta,
+    )..where((row) => row.key.equals('last_seq'))).getSingleOrNull();
+    if (meta == null) return 0;
+
+    final sequence = int.tryParse(meta.value);
+    if (sequence == null) {
+      throw FormatException('Invalid sync_meta.last_seq: ${meta.value}');
+    }
+    return sequence;
+  }
+
+  Future<List<WorkOrder>> getActiveWorkOrders() {
+    return (_db.select(
+      _db.workOrders,
+    )..where((row) => row.deletedAt.isNull())).get();
+  }
+
   Future<int> resetInFlightToPending() {
     return (_db.update(_db.outboxItems)
           ..where((item) => item.status.equals('in_flight')))
         .write(const OutboxItemsCompanion(status: Value('pending')));
   }
+}
+
+sealed class WorkOrderDelta {
+  const WorkOrderDelta({required this.id, required this.serverVersion});
+
+  final String id;
+  final int serverVersion;
+}
+
+final class WorkOrderDeltaUpsert extends WorkOrderDelta {
+  const WorkOrderDeltaUpsert({
+    required super.id,
+    required super.serverVersion,
+    required this.title,
+    required this.status,
+    required this.notes,
+    required this.updatedAt,
+  });
+
+  final String title;
+  final String status;
+  final String notes;
+  final DateTime updatedAt;
+}
+
+final class WorkOrderDeltaTombstone extends WorkOrderDelta {
+  const WorkOrderDeltaTombstone({
+    required super.id,
+    required super.serverVersion,
+    required this.deletedAt,
+  });
+
+  final DateTime deletedAt;
 }
 
 DateTime _utcNow() => DateTime.now().toUtc();
