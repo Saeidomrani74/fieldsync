@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:fieldsync/core/database/app_database.dart';
 import 'package:fieldsync/features/sync/data/work_order_local_store.dart';
+import 'package:fieldsync/features/sync/domain/outbox_summary.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -146,6 +148,92 @@ void main() {
     expect(await store.resetInFlightToPending(), 1);
     final items = await db.select(db.outboxItems).get();
     expect(items.map((item) => item.status), ['pending', 'poison']);
+  });
+
+  test(
+    'watches outbox counts as pending items become poisoned and requeued',
+    () async {
+      final store = WorkOrderLocalStore(db);
+      final summaryStream = StreamIterator(store.watchOutboxSummary());
+
+      expect(await summaryStream.moveNext(), isTrue);
+      expect(
+        summaryStream.current,
+        const OutboxSummary(pendingCount: 0, poisonCount: 0),
+      );
+
+      await db
+          .into(db.outboxItems)
+          .insert(
+            OutboxItemsCompanion.insert(
+              idempotencyKey: 'outbox-key',
+              entityType: 'work_order',
+              entityId: 'work-order-1',
+              op: 'create',
+              baseVersion: 0,
+              changedFieldsJson: '{}',
+              createdAt: DateTime.utc(2026, 12, 4),
+            ),
+          );
+      expect(await summaryStream.moveNext(), isTrue);
+      expect(
+        summaryStream.current,
+        const OutboxSummary(pendingCount: 1, poisonCount: 0),
+      );
+
+      await (db.update(db.outboxItems)
+            ..where((item) => item.idempotencyKey.equals('outbox-key')))
+          .write(const OutboxItemsCompanion(status: Value('poison')));
+      expect(await summaryStream.moveNext(), isTrue);
+      expect(
+        summaryStream.current,
+        const OutboxSummary(pendingCount: 0, poisonCount: 1),
+      );
+
+      expect(await store.requeuePoisonItems(), 1);
+      expect(await summaryStream.moveNext(), isTrue);
+      expect(
+        summaryStream.current,
+        const OutboxSummary(pendingCount: 1, poisonCount: 0),
+      );
+      await summaryStream.cancel();
+    },
+  );
+
+  test('watches only active work orders marked as conflicted', () async {
+    final store = WorkOrderLocalStore(db);
+    final conflictStream = StreamIterator(store.watchConflictCount());
+
+    expect(await conflictStream.moveNext(), isTrue);
+    expect(conflictStream.current, 0);
+
+    await store.applyDeltaPage(
+      changes: [
+        WorkOrderDeltaUpsert(
+          id: 'work-order-1',
+          title: 'Inspect pump',
+          status: 'open',
+          notes: '',
+          serverVersion: 1,
+          updatedAt: DateTime.utc(2026, 12, 4),
+        ),
+      ],
+      newLastSequence: 1,
+    );
+    await (db.update(db.workOrders)
+          ..where((row) => row.id.equals('work-order-1')))
+        .write(const WorkOrdersCompanion(syncState: Value('conflict')));
+    expect(await conflictStream.moveNext(), isTrue);
+    expect(conflictStream.current, 1);
+
+    await (db.update(
+      db.workOrders,
+    )..where((row) => row.id.equals('work-order-1'))).write(
+      WorkOrdersCompanion(deletedAt: Value(DateTime.utc(2026, 12, 5))),
+    );
+    expect(await conflictStream.moveNext(), isTrue);
+    expect(conflictStream.current, 0);
+    await conflictStream.cancel();
   });
 
   test('applies delta upserts and advances the sync cursor', () async {

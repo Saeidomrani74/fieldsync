@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:fieldsync/core/database/app_database.dart';
+import 'package:fieldsync/features/sync/domain/outbox_summary.dart';
 import 'package:uuid/uuid.dart';
 
 class WorkOrderLocalStore {
@@ -197,6 +198,57 @@ class WorkOrderLocalStore {
     return (_db.select(
       _db.workOrders,
     )..where((row) => row.deletedAt.isNull())).get();
+  }
+
+  Stream<OutboxSummary> watchOutboxSummary() {
+    final status = _db.outboxItems.status;
+    final count = _db.outboxItems.id.count();
+    return (_db.selectOnly(_db.outboxItems)
+          ..addColumns([status, count])
+          ..groupBy([status]))
+        .watch()
+        .map((rows) {
+          var pendingCount = 0;
+          var poisonCount = 0;
+          for (final row in rows) {
+            final itemStatus = row.read(status);
+            final itemCount = row.read(count) ?? 0;
+            if (itemStatus == 'pending' || itemStatus == 'in_flight') {
+              pendingCount += itemCount;
+            } else if (itemStatus == 'poison') {
+              poisonCount += itemCount;
+            }
+          }
+          return OutboxSummary(
+            pendingCount: pendingCount,
+            poisonCount: poisonCount,
+          );
+        });
+  }
+
+  Stream<int> watchConflictCount() {
+    final count = _db.workOrders.id.count();
+    return (_db.selectOnly(_db.workOrders)
+          ..addColumns([count])
+          ..where(
+            _db.workOrders.deletedAt.isNull() &
+                _db.workOrders.syncState.equals('conflict'),
+          ))
+        .watch()
+        .map((rows) => rows.single.read(count) ?? 0);
+  }
+
+  Future<int> requeuePoisonItems() {
+    return (_db.update(
+      _db.outboxItems,
+    )..where((item) => item.status.equals('poison'))).write(
+      const OutboxItemsCompanion(
+        status: Value('pending'),
+        retryCount: Value(0),
+        lastError: Value(null),
+        nextRetryAt: Value(null),
+      ),
+    );
   }
 
   Future<int> resetInFlightToPending() {

@@ -9,3 +9,7 @@ final class WatchStarted extends SyncEvent {
 final class SyncRequested extends SyncEvent {
   const SyncRequested();
 }
+
+final class RetryPoisonItemsRequested extends SyncEvent {
+  const RetryPoisonItemsRequested();
+}

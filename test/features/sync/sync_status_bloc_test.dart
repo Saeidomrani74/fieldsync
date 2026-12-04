@@ -1,6 +1,7 @@
 import 'package:fieldsync/core/error/failure.dart';
 import 'package:fieldsync/core/result/result.dart';
 import 'package:fieldsync/features/sync/data/fake_sync_repository.dart';
+import 'package:fieldsync/features/sync/domain/outbox_summary.dart';
 import 'package:fieldsync/features/sync/domain/sync_status.dart';
 import 'package:fieldsync/features/sync/presentation/bloc/sync_event.dart';
 import 'package:fieldsync/features/sync/presentation/bloc/sync_state.dart';
@@ -53,6 +54,51 @@ void main() {
     tearDown: disposeFake,
     wait: waitDuration,
     verify: (_) => expect(fake.watchCalls, 2),
+  );
+
+  blocTest<SyncStatusBloc, SyncState>(
+    'WatchStarted subscribes to outbox and conflict streams',
+    build: buildSyncBloc,
+    act: (bloc) async {
+      bloc.add(const WatchStarted());
+      await Future<void>.delayed(Duration.zero);
+      fake.pushOutboxSummary(
+        const OutboxSummary(pendingCount: 3, poisonCount: 2),
+      );
+      fake.pushConflictCount(1);
+    },
+    expect: () => const [
+      SyncState(pendingCount: 3, poisonCount: 2),
+      SyncState(pendingCount: 3, poisonCount: 2, conflictCount: 1),
+    ],
+    setUp: createFake,
+    tearDown: disposeFake,
+  );
+
+  blocTest<SyncStatusBloc, SyncState>(
+    'RetryPoisonItemsRequested requeues poison items and syncs',
+    build: buildSyncBloc,
+    act: (bloc) async {
+      fake.pushOutboxSummary(
+        const OutboxSummary(pendingCount: 1, poisonCount: 2),
+      );
+      bloc.add(const WatchStarted());
+      await Future<void>.delayed(Duration.zero);
+      bloc.add(const RetryPoisonItemsRequested());
+    },
+    expect: () => const [
+      SyncState(pendingCount: 1, poisonCount: 2),
+      SyncState(status: SyncSyncing(), pendingCount: 1, poisonCount: 2),
+      SyncState(status: SyncSyncing(), pendingCount: 3),
+      SyncState(status: SyncIdle(), pendingCount: 3),
+    ],
+    setUp: createFake,
+    tearDown: disposeFake,
+    wait: waitDuration,
+    verify: (_) {
+      expect(fake.retryCalls, 1);
+      expect(fake.syncCalls, 1);
+    },
   );
 
   blocTest<SyncStatusBloc, SyncState>(
