@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 abstract interface class AuthStateListenable implements Listenable {
   bool get isAuthenticated;
   void markAuthenticated();
+  void markUnauthenticated();
 }
 
 class AuthState extends ChangeNotifier implements AuthStateListenable {
@@ -16,6 +17,7 @@ class AuthState extends ChangeNotifier implements AuthStateListenable {
     _updateAuthentication(true);
   }
 
+  @override
   void markUnauthenticated() {
     _updateAuthentication(false);
   }

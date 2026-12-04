@@ -21,7 +21,9 @@ final class ValidationFailure extends ApiFailure {
 }
 
 final class ServerFailure extends ApiFailure {
-  const ServerFailure();
+  const ServerFailure([this.statusCode]);
+
+  final int? statusCode;
 }
 
 final class CancelledFailure extends ApiFailure {
@@ -51,7 +53,7 @@ ApiFailure mapDioException(DioException error) {
   }
 
   if (statusCode >= 500) {
-    return const ServerFailure();
+    return ServerFailure(statusCode);
   }
 
   return switch (statusCode) {
