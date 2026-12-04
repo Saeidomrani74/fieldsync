@@ -19,16 +19,14 @@ void main() {
 }
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key, this.authState});
-
-  final AuthState? authState;
+  const MyApp({super.key});
 
   @override
   State<MyApp> createState() => _MyAppState();
 }
 
 class _MyAppState extends State<MyApp> {
-  late final AuthState _authState = widget.authState ?? AuthState();
+  late final AuthState _authState = getIt<AuthState>();
   late final GoRouter _router = createAppRouter(
     authState: _authState,
     createLoginBloc: () => getIt<LoginBloc>(param1: _authState),
@@ -38,9 +36,6 @@ class _MyAppState extends State<MyApp> {
   @override
   void dispose() {
     _router.dispose();
-    if (widget.authState == null) {
-      _authState.dispose();
-    }
     super.dispose();
   }
 
