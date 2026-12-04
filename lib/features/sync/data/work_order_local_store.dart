@@ -200,9 +200,235 @@ class WorkOrderLocalStore {
   }
 
   Future<int> resetInFlightToPending() {
-    return (_db.update(_db.outboxItems)
-          ..where((item) => item.status.equals('in_flight')))
-        .write(const OutboxItemsCompanion(status: Value('pending')));
+    return (_db.update(
+      _db.outboxItems,
+    )..where((item) => item.status.equals('in_flight'))).write(
+      const OutboxItemsCompanion(
+        status: Value('pending'),
+        nextRetryAt: Value(null),
+      ),
+    );
+  }
+
+  Future<OutboxItem?> claimNextReadyOutboxItem(DateTime now) {
+    return _db.transaction(() async {
+      final rows =
+          await (_db.select(_db.outboxItems)..orderBy([
+                (item) => OrderingTerm.asc(item.createdAt),
+                (item) => OrderingTerm.asc(item.id),
+              ]))
+              .get();
+      final blockedEntities = <String>{};
+
+      for (final row in rows) {
+        final entityKey = '${row.entityType}\u0000${row.entityId}';
+        final hasEarlierOperation = blockedEntities.contains(entityKey);
+        blockedEntities.add(entityKey);
+        if (hasEarlierOperation ||
+            row.status != 'pending' ||
+            (row.nextRetryAt != null && row.nextRetryAt!.isAfter(now))) {
+          continue;
+        }
+
+        final updated =
+            await (_db.update(_db.outboxItems)..where(
+                  (item) =>
+                      item.id.equals(row.id) & item.status.equals('pending'),
+                ))
+                .write(
+                  const OutboxItemsCompanion(
+                    status: Value('in_flight'),
+                    nextRetryAt: Value(null),
+                  ),
+                );
+        if (updated != 1) continue;
+
+        return (_db.select(
+          _db.outboxItems,
+        )..where((item) => item.id.equals(row.id))).getSingle();
+      }
+
+      return null;
+    });
+  }
+
+  Future<void> completeOutboxItem(
+    OutboxItem item, {
+    required int serverVersion,
+    required DateTime serverUpdatedAt,
+  }) async {
+    await _db.transaction(() async {
+      final updatedWorkOrder =
+          await (_db.update(
+            _db.workOrders,
+          )..where((row) => row.id.equals(item.entityId))).write(
+            WorkOrdersCompanion(
+              serverVersion: Value(serverVersion),
+              updatedAt: Value(serverUpdatedAt),
+              syncState: const Value('synced'),
+            ),
+          );
+      if (updatedWorkOrder != 1) {
+        throw StateError(
+          'Cannot complete missing work order: ${item.entityId}',
+        );
+      }
+
+      final deletedOutboxRows = await (_db.delete(
+        _db.outboxItems,
+      )..where((row) => row.id.equals(item.id))).go();
+      if (deletedOutboxRows != 1) {
+        throw StateError('Cannot complete missing outbox item: ${item.id}');
+      }
+      final hasPendingWork =
+          await (_db.select(_db.outboxItems)..where(
+                (row) =>
+                    row.entityType.equals(item.entityType) &
+                    row.entityId.equals(item.entityId),
+              ))
+              .get();
+      if (hasPendingWork.isNotEmpty) {
+        await (_db.update(_db.workOrders)
+              ..where((row) => row.id.equals(item.entityId)))
+            .write(const WorkOrdersCompanion(syncState: Value('pending')));
+      }
+    });
+  }
+
+  Future<void> retryOutboxItem(
+    OutboxItem item, {
+    required int retryCount,
+    required String message,
+    required DateTime? nextRetryAt,
+    required bool poison,
+  }) async {
+    final updated =
+        await (_db.update(_db.outboxItems)..where(
+              (row) => row.id.equals(item.id) & row.status.equals('in_flight'),
+            ))
+            .write(
+              OutboxItemsCompanion(
+                retryCount: Value(retryCount),
+                lastError: Value(message),
+                status: Value(poison ? 'poison' : 'pending'),
+                nextRetryAt: Value(nextRetryAt),
+              ),
+            );
+    if (updated != 1) {
+      throw StateError(
+        'Cannot update missing in-flight outbox item: ${item.id}',
+      );
+    }
+  }
+
+  Future<void> poisonOutboxItem(OutboxItem item, String message) async {
+    final updated =
+        await (_db.update(_db.outboxItems)..where(
+              (row) => row.id.equals(item.id) & row.status.equals('in_flight'),
+            ))
+            .write(
+              OutboxItemsCompanion(
+                status: const Value('poison'),
+                lastError: Value(message),
+                nextRetryAt: const Value(null),
+              ),
+            );
+    if (updated != 1) {
+      throw StateError(
+        'Cannot poison missing in-flight outbox item: ${item.id}',
+      );
+    }
+  }
+
+  Future<void> resolveOutboxConflict(
+    OutboxItem item, {
+    required Map<String, String> serverFields,
+    required Set<String> serverChangedKeys,
+    required DateTime serverUpdatedAt,
+    required int serverVersion,
+    required String Function() generateIdempotencyKey,
+  }) async {
+    await _db.transaction(() async {
+      final localFields = Map<String, dynamic>.from(
+        jsonDecode(item.changedFieldsJson) as Map<String, dynamic>,
+      );
+      const trackedFields = {'title', 'status', 'notes'};
+      final overlappingKeys = localFields.keys
+          .toSet()
+          .intersection(serverChangedKeys)
+          .union(localFields.keys.toSet().difference(trackedFields));
+      for (final key in serverChangedKeys.union(
+        localFields.keys.toSet().difference(trackedFields),
+      )) {
+        localFields.remove(key);
+      }
+
+      final workOrder = await (_db.select(
+        _db.workOrders,
+      )..where((row) => row.id.equals(item.entityId))).getSingleOrNull();
+      if (workOrder == null) {
+        throw StateError('Cannot resolve missing work order: ${item.entityId}');
+      }
+
+      final mergedFields = <String, String>{
+        'title': workOrder.title,
+        'status': workOrder.status,
+        'notes': workOrder.notes,
+        ...serverFields,
+        for (final entry in localFields.entries)
+          entry.key: entry.value as String,
+      };
+      final hasLocalChanges = localFields.isNotEmpty;
+      final hasConflict =
+          overlappingKeys.isNotEmpty ||
+          serverChangedKeys.difference(trackedFields).isNotEmpty;
+      if (!hasLocalChanges) {
+        await (_db.delete(
+          _db.outboxItems,
+        )..where((row) => row.id.equals(item.id))).go();
+      }
+      final remainingOutboxItems =
+          await (_db.select(_db.outboxItems)..where(
+                (row) =>
+                    row.entityType.equals(item.entityType) &
+                    row.entityId.equals(item.entityId),
+              ))
+              .get();
+      await (_db.update(
+        _db.workOrders,
+      )..where((row) => row.id.equals(item.entityId))).write(
+        WorkOrdersCompanion(
+          title: Value(mergedFields['title']!),
+          status: Value(mergedFields['status']!),
+          notes: Value(mergedFields['notes']!),
+          serverVersion: Value(serverVersion),
+          updatedAt: Value(serverUpdatedAt),
+          syncState: Value(
+            hasConflict
+                ? 'conflict'
+                : hasLocalChanges || remainingOutboxItems.isNotEmpty
+                ? 'pending'
+                : 'synced',
+          ),
+        ),
+      );
+
+      if (!hasLocalChanges) return;
+
+      await (_db.update(
+        _db.outboxItems,
+      )..where((row) => row.id.equals(item.id))).write(
+        OutboxItemsCompanion(
+          idempotencyKey: Value(generateIdempotencyKey()),
+          baseVersion: Value(serverVersion),
+          changedFieldsJson: Value(jsonEncode(localFields)),
+          status: const Value('pending'),
+          retryCount: const Value(0),
+          lastError: const Value(null),
+          nextRetryAt: const Value(null),
+        ),
+      );
+    });
   }
 }
 
