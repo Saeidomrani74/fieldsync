@@ -7,7 +7,6 @@ import 'app/di.dart';
 import 'app/router.dart';
 import 'features/auth/presentation/bloc/login_bloc.dart';
 import 'features/sync/domain/sync_repository.dart';
-import 'features/sync/domain/sync_status.dart';
 import 'features/sync/presentation/bloc/sync_event.dart';
 import 'features/sync/presentation/bloc/sync_state.dart';
 import 'features/sync/presentation/bloc/sync_status_bloc.dart';
@@ -72,22 +71,29 @@ class _MyHomePageState extends State<MyHomePage> {
           children: [
             BlocProvider(
               create: (context) =>
-                  SyncStatusBloc(repository: getIt<SyncRepository>()),
-
-              child: BlocSelector<SyncStatusBloc, SyncState, SyncStatus>(
-                selector: (state) {
-                  return state.status;
-                },
-                builder: (context, status) {
+                  SyncStatusBloc(repository: getIt<SyncRepository>())
+                    ..add(const WatchStarted()),
+              child: BlocBuilder<SyncStatusBloc, SyncState>(
+                builder: (context, state) {
                   return Column(
                     children: [
+                      Text('Current status: ${syncStatusText(state.status)}'),
+                      Text('Pending: ${state.pendingCount}'),
+                      Text('Conflicts: ${state.conflictCount}'),
+                      Text('Poisoned: ${state.poisonCount}'),
                       ElevatedButton(
                         onPressed: () => context.read<SyncStatusBloc>().add(
                           const SyncRequested(),
                         ),
-                        child: Text('Sync now'),
+                        child: const Text('Sync now'),
                       ),
-                      Text('Current status: ${syncStatusText(status)}'),
+                      if (state.poisonCount > 0)
+                        ElevatedButton(
+                          onPressed: () => context.read<SyncStatusBloc>().add(
+                            const RetryPoisonItemsRequested(),
+                          ),
+                          child: const Text('Retry failed'),
+                        ),
                     ],
                   );
                 },
