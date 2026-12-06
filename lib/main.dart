@@ -48,58 +48,64 @@ class _MyAppState extends State<MyApp> {
   }
 }
 
-class MyHomePage extends StatefulWidget {
+class MyHomePage extends StatelessWidget {
   const MyHomePage({super.key, required this.title});
 
   final String title;
 
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
-}
-
-class _MyHomePageState extends State<MyHomePage> {
-  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        title: Text(widget.title),
+        title: Text(title),
       ),
       body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            BlocProvider(
-              create: (context) =>
-                  SyncStatusBloc(repository: getIt<SyncRepository>())
-                    ..add(const WatchStarted()),
-              child: BlocBuilder<SyncStatusBloc, SyncState>(
-                builder: (context, state) {
-                  return Column(
-                    children: [
-                      Text('Current status: ${syncStatusText(state.status)}'),
-                      Text('Pending: ${state.pendingCount}'),
-                      Text('Conflicts: ${state.conflictCount}'),
-                      Text('Poisoned: ${state.poisonCount}'),
-                      ElevatedButton(
-                        onPressed: () => context.read<SyncStatusBloc>().add(
-                          const SyncRequested(),
-                        ),
-                        child: const Text('Sync now'),
-                      ),
-                      if (state.poisonCount > 0)
-                        ElevatedButton(
-                          onPressed: () => context.read<SyncStatusBloc>().add(
-                            const RetryPoisonItemsRequested(),
-                          ),
-                          child: const Text('Retry failed'),
-                        ),
-                    ],
-                  );
-                },
+        child: BlocProvider(
+          create: (context) =>
+          SyncStatusBloc(repository: getIt<SyncRepository>())
+            ..add(const WatchStarted()),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              BlocSelector<SyncStatusBloc, SyncState, String>(
+                selector: (s) => syncStatusText(s.status),
+                builder: (_, label) => Text('Current status: $label'),
               ),
-            ),
-          ],
+              BlocSelector<SyncStatusBloc, SyncState, ({int p, int c, int x})>(
+                selector: (s) => (
+                p: s.pendingCount,
+                c: s.conflictCount,
+                x: s.poisonCount,
+                ),
+                builder: (_, counts) => Column(
+                  children: [
+                    Text('Pending: ${counts.p}'),
+                    Text('Conflicts: ${counts.c}'),
+                    Text('Poisoned: ${counts.x}'),
+                  ],
+                ),
+              ),
+              Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () =>
+                      context.read<SyncStatusBloc>().add(const SyncRequested()),
+                  child: const Text('Sync now'),
+                ),
+              ),
+              BlocSelector<SyncStatusBloc, SyncState, bool>(
+                selector: (s) => s.poisonCount > 0,
+                builder: (context, hasPoison) => hasPoison
+                    ? ElevatedButton(
+                  onPressed: () => context
+                      .read<SyncStatusBloc>()
+                      .add(const RetryPoisonItemsRequested()),
+                  child: const Text('Retry failed'),
+                )
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
         ),
       ),
     );
