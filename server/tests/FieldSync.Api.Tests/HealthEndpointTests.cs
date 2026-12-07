@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using FieldSync.Api.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -41,19 +40,14 @@ public sealed class HealthEndpointTests
 
     private static WebApplicationFactory<Program> CreateFactory(bool canConnect) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureAppConfiguration((_, config) =>
-                config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:Default"] =
-                        "Host=127.0.0.1;Port=5432;Database=test;Username=test;Password=test",
-                }));
-            builder.ConfigureServices(services =>
-            {
-                services.RemoveAll<IDatabaseHealthProbe>();
-                services.AddScoped<IDatabaseHealthProbe>(_ => new FakeDatabaseHealthProbe(canConnect));
-            });
-        });
+                    builder.UseSetting("ConnectionStrings:Default", "Host=127.0.0.1;Port=5432;Database=test;Username=test;Password=test");
+                    builder.ConfigureServices(services =>
+                    {
+                        services.RemoveAll<IDatabaseHealthProbe>();
+                        services.AddScoped<IDatabaseHealthProbe>(_ => new FakeDatabaseHealthProbe(canConnect));
+                    });
+                });
 
     private sealed class FakeDatabaseHealthProbe(bool canConnect) : IDatabaseHealthProbe
     {
