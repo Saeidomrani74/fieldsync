@@ -28,6 +28,16 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: dart format
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore server
+      - run: dotnet build server --no-restore
+      - run: dotnet test server --no-build
   build:
     runs-on: ubuntu-latest
     needs: [check]
