@@ -8,9 +8,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 {
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
+    public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.HasSequence<long>("work_order_seq").StartsAt(1).IncrementsBy(1);
+
         modelBuilder.Entity<User>(entity =>
         {
             entity.ToTable("users");
@@ -33,6 +37,27 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
                 .WithMany(u => u.RefreshTokens)
                 .HasForeignKey(t => t.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<WorkOrder>(entity =>
+        {
+            entity.ToTable("work_orders");
+            entity.HasKey(w => w.Id);
+            entity.Property(w => w.Title).IsRequired();
+            entity.Property(w => w.Status).IsRequired();
+            entity.Property(w => w.Notes).IsRequired();
+            entity.Property(w => w.Seq)
+                .HasDefaultValueSql("nextval('work_order_seq')");
+            entity.HasIndex(w => new { w.OwnerId, w.Seq });
+        });
+
+        modelBuilder.Entity<IdempotencyRecord>(entity =>
+        {
+            entity.ToTable("idempotency_records");
+            entity.HasKey(r => r.Id);
+            entity.Property(r => r.IdempotencyKey).IsRequired();
+            entity.Property(r => r.ResponseJson).IsRequired();
+            entity.HasIndex(r => new { r.OwnerId, r.IdempotencyKey }).IsUnique();
         });
     }
 }
