@@ -50,8 +50,8 @@ public sealed class WorkOrderSyncEndpointTests : IAsyncLifetime
     [Fact]
     public async Task Push_and_delta_require_authentication()
     {
-        using var push = await _client.PostAsJsonAsync("/work-orders/push", new { });
-        using var delta = await _client.GetAsync("/work-orders/delta");
+        using var push = await _client.PostAsJsonAsync("/api/v1/work-orders/push", new { });
+        using var delta = await _client.GetAsync("/api/v1/work-orders/delta");
 
         Assert.Equal(HttpStatusCode.Unauthorized, push.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, delta.StatusCode);
@@ -192,7 +192,7 @@ public sealed class WorkOrderSyncEndpointTests : IAsyncLifetime
 
     private async Task<HttpResponseMessage> PushAsync<T>(Guid ownerId, T payload, string idempotencyKey)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/work-orders/push")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/work-orders/push")
         {
             Content = JsonContent.Create(payload)
         };
@@ -203,7 +203,7 @@ public sealed class WorkOrderSyncEndpointTests : IAsyncLifetime
 
     private async Task<HttpResponseMessage> GetDeltaAsync(Guid ownerId, long afterSeq)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"/work-orders/delta?afterSeq={afterSeq}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/work-orders/delta?afterSeq={afterSeq}");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", CreateToken(ownerId));
         return await _client.SendAsync(request);
     }

@@ -23,7 +23,9 @@ void main() {
   });
 
   testWidgets('The text shows Syncing after tapping Sync now', (tester) async {
-    await tester.pumpWidget(const MyApp());
+    await tester.pumpWidget(
+      const MaterialApp(home: MyHomePage(title: 'Field Sync Home Page')),
+    );
     await tester.tap(find.text('Sync now'));
     await tester.pump();
     expect(find.text('Current status: Syncing'), findsOneWidget);
@@ -34,7 +36,9 @@ void main() {
   testWidgets('shows reactive counts and retries poisoned outbox items', (
     tester,
   ) async {
-    await tester.pumpWidget(const MyApp());
+    await tester.pumpWidget(
+      const MaterialApp(home: MyHomePage(title: 'Field Sync Home Page')),
+    );
     await tester.pump();
     expect(find.text('Pending: 0'), findsOneWidget);
     expect(find.text('Conflicts: 0'), findsOneWidget);

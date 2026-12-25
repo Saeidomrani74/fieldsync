@@ -17,10 +17,10 @@ public static class WorkOrderSyncEndpoints
 
     public static IEndpointRouteBuilder MapWorkOrderSyncEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/work-orders/push", PushWorkOrderAsync)
+        app.MapPost("/api/v1/work-orders/push", PushWorkOrderAsync)
             .RequireAuthorization();
 
-        app.MapGet("/work-orders/delta", GetWorkOrderDeltaAsync)
+        app.MapGet("/api/v1/work-orders/delta", GetWorkOrderDeltaAsync)
             .RequireAuthorization();
 
         return app;

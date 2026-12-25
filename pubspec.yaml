@@ -25,6 +25,7 @@ dependencies:
   drift_flutter: ^0.3.1
   path_provider: ^2.1.6
   uuid: ^4.6.0
+  signalr_hub: ^2.3.0
 
 dev_dependencies:
   flutter_test:

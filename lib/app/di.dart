@@ -12,6 +12,7 @@ import 'package:fieldsync/features/sync/data/dio_work_order_push_client.dart';
 import 'package:fieldsync/features/sync/data/local_sync_repository.dart';
 import 'package:fieldsync/features/sync/data/outbox_push_worker.dart';
 import 'package:fieldsync/features/sync/data/realtime_sync_client.dart';
+import 'package:fieldsync/features/sync/data/signalr_realtime_transport.dart';
 import 'package:fieldsync/features/sync/data/work_order_local_store.dart';
 import 'package:fieldsync/features/sync/domain/sync_repository.dart';
 
@@ -95,10 +96,23 @@ void setupDi({
     );
   }
 
-  if (realtimeTransport != null && !getIt.isRegistered<RealtimeSyncClient>()) {
+  if (!getIt.isRegistered<RealtimeTransport>()) {
+    final hubUrl = Uri.parse(getIt<Dio>().options.baseUrl)
+        .replace(path: '/hubs/sync', query: null, fragment: null)
+        .toString();
+    getIt.registerSingleton<RealtimeTransport>(
+      realtimeTransport ??
+          SignalRRealtimeTransport(
+            hubUrl: hubUrl,
+            readAccessToken: () async =>
+                (await getIt<TokenStorage>().read())?.accessToken,
+          ),
+    );
+  }
+  if (!getIt.isRegistered<RealtimeSyncClient>()) {
     getIt.registerLazySingleton<RealtimeSyncClient>(
       () => RealtimeSyncClient(
-        transport: realtimeTransport,
+        transport: getIt<RealtimeTransport>(),
         onSyncNeeded: () async {
           await getIt<SyncRepository>().sync();
         },
