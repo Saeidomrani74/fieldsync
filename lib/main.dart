@@ -14,6 +14,7 @@ import 'features/sync/presentation/bloc/sync_event.dart';
 import 'features/sync/presentation/bloc/sync_state.dart';
 import 'features/sync/presentation/bloc/sync_status_bloc.dart';
 import 'features/sync/presentation/bloc/sync_status_text.dart';
+import 'features/sync/presentation/widgets/work_order_form_sheet.dart';
 
 void main() {
   setupDi();
@@ -32,7 +33,10 @@ class _MyAppState extends State<MyApp> {
   late final GoRouter _router = createAppRouter(
     authState: _authState,
     createLoginBloc: () => getIt<LoginBloc>(param1: _authState),
-    home: const MyHomePage(title: 'Field Sync Home Page'),
+    home: MyHomePage(
+      title: 'Field Sync Home Page',
+      localStore: getIt<WorkOrderLocalStore>(),
+    ),
   );
 
   @override
@@ -52,9 +56,44 @@ class _MyAppState extends State<MyApp> {
 }
 
 class MyHomePage extends StatelessWidget {
-  const MyHomePage({super.key, required this.title});
+  const MyHomePage({super.key, required this.title, required this.localStore});
 
   final String title;
+  final WorkOrderLocalStore localStore;
+
+  Future<void> _openCreateForm(BuildContext context) async {
+    await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => WorkOrderFormSheet(
+        isEdit: false,
+        onSubmit: (data) => localStore.createOffline(
+          title: data.title,
+          notes: data.notes,
+          status: data.status,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openEditForm(BuildContext context, WorkOrder item) async {
+    await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => WorkOrderFormSheet(
+        isEdit: true,
+        initialTitle: item.title,
+        initialNotes: item.notes,
+        initialStatus: item.status,
+        onSubmit: (data) => localStore.updateOffline(
+          id: item.id,
+          title: data.title,
+          notes: data.notes,
+          status: data.status,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -70,10 +109,7 @@ class MyHomePage extends StatelessWidget {
                 SyncStatusBloc(repository: getIt<SyncRepository>())
                   ..add(const WatchStarted()),
           ),
-          BlocProvider(
-            create: (context) =>
-                WorkOrderListCubit(getIt<WorkOrderLocalStore>()),
-          ),
+          BlocProvider(create: (context) => WorkOrderListCubit(localStore)),
         ],
         child: Column(
           children: [
@@ -124,6 +160,7 @@ class MyHomePage extends StatelessWidget {
                         key: ValueKey(item.id),
                         child: Card(
                           child: ListTile(
+                            onTap: () => _openEditForm(context, item),
                             title: Text(item.title),
                             subtitle: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -143,6 +180,10 @@ class MyHomePage extends StatelessWidget {
             ),
           ],
         ),
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => _openCreateForm(context),
+        child: const Icon(Icons.add),
       ),
     );
   }
