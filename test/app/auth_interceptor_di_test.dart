@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -9,6 +10,10 @@ import 'package:fieldsync/core/error/failure.dart';
 import 'package:fieldsync/core/result/result.dart';
 import 'package:fieldsync/features/auth/domain/auth_repository.dart';
 import 'package:fieldsync/features/auth/data/in_memory_token_storage.dart';
+import 'package:fieldsync/features/sync/data/realtime_sync_client.dart';
+import 'package:fieldsync/features/sync/domain/outbox_summary.dart';
+import 'package:fieldsync/features/sync/domain/sync_repository.dart';
+import 'package:fieldsync/features/sync/domain/sync_status.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -70,6 +75,8 @@ void main() {
       refreshDio: refreshDio,
       tokenStorage: storage,
       authState: authState,
+      realtimeTransport: _NoopRealtimeTransport(),
+      syncRepository: _NoopSyncRepository(),
     );
 
     final responses = await Future.wait(
@@ -121,6 +128,8 @@ void main() {
         refreshDio: refreshDio,
         tokenStorage: storage,
         authState: authState,
+        realtimeTransport: _NoopRealtimeTransport(),
+        syncRepository: _NoopSyncRepository(),
       );
 
       await expectLater(
@@ -215,4 +224,41 @@ class _TestAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+final class _NoopRealtimeTransport implements RealtimeTransport {
+  StreamController<RealtimeHint>? _controller;
+
+  @override
+  Future<Stream<RealtimeHint>> connect() async {
+    final controller = StreamController<RealtimeHint>();
+    _controller = controller;
+    return controller.stream;
+  }
+
+  @override
+  Future<void> disconnect() async {
+    final controller = _controller;
+    _controller = null;
+    if (controller != null && !controller.isClosed) {
+      await controller.close();
+    }
+  }
+}
+
+final class _NoopSyncRepository implements SyncRepository {
+  @override
+  Stream<SyncStatus> watchStatus() => const Stream.empty();
+
+  @override
+  Stream<OutboxSummary> watchOutboxSummary() => const Stream.empty();
+
+  @override
+  Stream<int> watchConflictCount() => const Stream.empty();
+
+  @override
+  Future<Result<void, Failure>> sync() async => const Ok<void, Failure>(null);
+
+  @override
+  Future<void> retryPoisonItems() async {}
 }

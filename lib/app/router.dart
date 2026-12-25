@@ -15,7 +15,7 @@ GoRouter createAppRouter({
     refreshListenable: authState,
     redirect: (context, state) {
       final path = state.uri.path;
-      if (path.startsWith('/tasks/') && !authState.isAuthenticated) {
+      if (path != '/login' && !authState.isAuthenticated) {
         return Uri(
           path: '/login',
           queryParameters: {'from': state.uri.toString()},
