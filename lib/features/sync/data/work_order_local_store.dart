@@ -194,11 +194,20 @@ class WorkOrderLocalStore {
     return sequence;
   }
 
-  Future<List<WorkOrder>> getActiveWorkOrders() {
-    return (_db.select(
-      _db.workOrders,
-    )..where((row) => row.deletedAt.isNull())).get();
+  SimpleSelectStatement<$WorkOrdersTable, WorkOrder> _activeWorkOrdersQuery() {
+    return _db.select(_db.workOrders)
+      ..where((row) => row.deletedAt.isNull())
+      ..orderBy([
+        (row) => OrderingTerm.desc(row.updatedAt),
+        (row) => OrderingTerm.asc(row.id),
+      ]);
   }
+
+  Future<List<WorkOrder>> getActiveWorkOrders() =>
+      _activeWorkOrdersQuery().get();
+
+  Stream<List<WorkOrder>> watchActiveWorkOrders() =>
+      _activeWorkOrdersQuery().watch();
 
   Stream<OutboxSummary> watchOutboxSummary() {
     final status = _db.outboxItems.status;

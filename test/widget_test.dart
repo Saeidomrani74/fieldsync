@@ -1,4 +1,6 @@
+import 'package:drift/native.dart';
 import 'package:fieldsync/app/di.dart';
+import 'package:fieldsync/core/database/app_database.dart';
 import 'package:fieldsync/features/sync/data/fake_sync_repository.dart';
 import 'package:fieldsync/features/sync/domain/outbox_summary.dart';
 import 'package:fieldsync/features/sync/domain/sync_repository.dart';
@@ -11,7 +13,7 @@ void main() {
 
   setUp(() async {
     await getIt.reset();
-    setupDi();
+    setupDi(database: AppDatabase(NativeDatabase.memory()));
     repository = FakeSyncRepository();
     await getIt.unregister<SyncRepository>();
     getIt.registerSingleton<SyncRepository>(repository);
@@ -31,6 +33,8 @@ void main() {
     expect(find.text('Current status: Syncing'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Current status: Idle'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
   });
 
   testWidgets('shows reactive counts and retries poisoned outbox items', (
@@ -69,5 +73,6 @@ void main() {
     expect(find.text('Retry failed'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
   });
 }
