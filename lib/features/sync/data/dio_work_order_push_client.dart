@@ -12,14 +12,18 @@ final class DioWorkOrderPushClient implements WorkOrderPushClient {
   @override
   Future<PushOutcome> push(OutboxItem item) async {
     try {
+      final decoded =
+          jsonDecode(item.changedFieldsJson) as Map<String, dynamic>;
+      final body = <String, dynamic>{
+        'id': item.entityId,
+        'operation': item.op,
+        'baseVersion': item.baseVersion,
+        for (final entry in decoded.entries)
+          if (entry.value != null) entry.key: entry.value,
+      };
       final response = await _dio.post<Object?>(
         '/work-orders/push',
-        data: <String, Object?>{
-          'entityId': item.entityId,
-          'operation': item.op,
-          'baseVersion': item.baseVersion,
-          'payload': jsonDecode(item.changedFieldsJson),
-        },
+        data: body,
         options: Options(
           headers: <String, Object?>{'Idempotency-Key': item.idempotencyKey},
         ),
@@ -60,7 +64,7 @@ final class DioWorkOrderPushClient implements WorkOrderPushClient {
     try {
       return PushSuccess(
         serverVersion: raw['serverVersion'] as int,
-        serverUpdatedAt: DateTime.parse(raw['serverUpdatedAt'] as String)
+        serverUpdatedAt: DateTime.parse(raw['updatedAt'] as String)
             .toUtc(),
       );
     } on Object {
