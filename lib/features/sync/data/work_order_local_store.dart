@@ -105,20 +105,42 @@ class WorkOrderLocalStore {
           syncState: const Value('pending'),
         ),
       );
-      await _db
-          .into(_db.outboxItems)
-          .insert(
-            OutboxItemsCompanion.insert(
-              idempotencyKey: _generateId(),
-              entityType: 'work_order',
-              entityId: id,
-              op: 'update',
-              baseVersion: existing.serverVersion,
-              changedFieldsJson: jsonEncode(changedFields),
-              status: const Value('pending'),
-              createdAt: now,
-            ),
-          );
+      final pendingCreate =
+          await (_db.select(_db.outboxItems)..where(
+                (row) =>
+                    row.entityType.equals('work_order') &
+                    row.entityId.equals(id) &
+                    row.op.equals('create') &
+                    row.status.equals('pending'),
+              ))
+              .getSingleOrNull();
+
+      if (pendingCreate != null) {
+        final merged = Map<String, dynamic>.from(
+          jsonDecode(pendingCreate.changedFieldsJson) as Map,
+        )..addAll(changedFields);
+
+        await (_db.update(
+          _db.outboxItems,
+        )..where((row) => row.id.equals(pendingCreate.id))).write(
+          OutboxItemsCompanion(changedFieldsJson: Value(jsonEncode(merged))),
+        );
+      } else {
+        await _db
+            .into(_db.outboxItems)
+            .insert(
+              OutboxItemsCompanion.insert(
+                idempotencyKey: _generateId(),
+                entityType: 'work_order',
+                entityId: id,
+                op: 'update',
+                baseVersion: existing.serverVersion,
+                changedFieldsJson: jsonEncode(changedFields),
+                status: const Value('pending'),
+                createdAt: now,
+              ),
+            );
+      }
     });
   }
 

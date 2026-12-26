@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/native.dart';
 import 'package:fieldsync/app/di.dart';
 import 'package:fieldsync/core/database/app_database.dart';
@@ -127,7 +129,13 @@ void main() {
     expect(workOrder.notes, 'Pressure checked');
     expect(workOrder.status, 'done');
     final outboxItems = await database.select(database.outboxItems).get();
-    expect(outboxItems.map((item) => item.op), ['create', 'update']);
+    expect(outboxItems, hasLength(1));
+    expect(outboxItems.single.op, 'create');
+    expect(jsonDecode(outboxItems.single.changedFieldsJson), {
+      'title': 'Inspect motor',
+      'status': 'done',
+      'notes': 'Pressure checked',
+    });
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 1));

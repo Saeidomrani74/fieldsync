@@ -69,6 +69,8 @@ void main() {
       title: 'Inspect pump',
       notes: 'Check the pressure',
     );
+    await (db.update(db.outboxItems)..where((item) => item.op.equals('create')))
+        .write(const OutboxItemsCompanion(status: Value('in_flight')));
 
     await store.updateOffline(id: workOrderId, notes: 'Pressure is normal');
     final update = (await db.select(db.outboxItems).get()).last;
@@ -88,6 +90,75 @@ void main() {
     expect(await db.select(db.outboxItems).get(), hasLength(2));
   });
 
+  test('updateOffline coalesces into a pending create outbox row', () async {
+    var id = 0;
+    final store = WorkOrderLocalStore(
+      db,
+      generateId: () => 'id-${id++}',
+      now: () => DateTime.utc(2026, 12, 4),
+    );
+    final workOrderId = await store.createOffline(
+      title: 'Initial title',
+      notes: 'Initial notes',
+      status: 'open',
+    );
+
+    await store.updateOffline(
+      id: workOrderId,
+      title: 'Updated title',
+      status: 'in_progress',
+    );
+
+    final outbox = await db.select(db.outboxItems).get();
+    expect(outbox, hasLength(1));
+    expect(outbox.single.op, 'create');
+    expect(outbox.single.status, 'pending');
+    expect(outbox.single.baseVersion, 0);
+    expect(jsonDecode(outbox.single.changedFieldsJson), {
+      'title': 'Updated title',
+      'status': 'in_progress',
+      'notes': 'Initial notes',
+    });
+  });
+
+  test(
+    'updateOffline queues update when create outbox row is in_flight',
+    () async {
+      var id = 0;
+      final store = WorkOrderLocalStore(
+        db,
+        generateId: () => 'id-${id++}',
+        now: () => DateTime.utc(2026, 12, 4),
+      );
+      final workOrderId = await store.createOffline(
+        title: 'Initial title',
+        notes: 'Initial notes',
+        status: 'open',
+      );
+      await (db.update(db.outboxItems)
+            ..where((row) => row.entityId.equals(workOrderId)))
+          .write(const OutboxItemsCompanion(status: Value('in_flight')));
+
+      await store.updateOffline(id: workOrderId, title: 'Updated title');
+
+      final outbox = await db.select(db.outboxItems).get();
+      expect(outbox, hasLength(2));
+      final createRow = outbox.singleWhere((row) => row.op == 'create');
+      final updateRow = outbox.singleWhere((row) => row.op == 'update');
+
+      expect(createRow.status, 'in_flight');
+      expect(jsonDecode(createRow.changedFieldsJson), {
+        'title': 'Initial title',
+        'status': 'open',
+        'notes': 'Initial notes',
+      });
+      expect(updateRow.status, 'pending');
+      expect(jsonDecode(updateRow.changedFieldsJson), {
+        'title': 'Updated title',
+      });
+    },
+  );
+
   test('rolls back the entity update when outbox insertion fails', () async {
     final ids = ['work-order-1', 'duplicate-key'];
     final store = WorkOrderLocalStore(
@@ -99,6 +170,8 @@ void main() {
       title: 'Inspect pump',
       notes: 'Original notes',
     );
+    await (db.update(db.outboxItems)..where((item) => item.op.equals('create')))
+        .write(const OutboxItemsCompanion(status: Value('in_flight')));
 
     await expectLater(
       store.updateOffline(id: workOrderId, notes: 'Uncommitted notes'),
