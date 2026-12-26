@@ -16,7 +16,7 @@ void main() {
       sentRequest = options;
       return _jsonResponse({
         'serverVersion': 3,
-        'serverUpdatedAt': updatedAt.toIso8601String(),
+        'updatedAt': updatedAt.toIso8601String(),
       }, 200);
     });
     addTearDown(client.dio.close);
@@ -29,10 +29,42 @@ void main() {
     expect(success.serverUpdatedAt, updatedAt.toUtc());
     expect(sentRequest?.headers['Idempotency-Key'], 'idempotency-key-1');
     expect(sentRequest?.data, {
-      'entityId': 'work-order-1',
+      'id': 'work-order-1',
       'operation': 'update',
       'baseVersion': 2,
-      'payload': {'title': 'Updated title'},
+      'title': 'Updated title',
+      'status': 'open',
+      'notes': 'Updated notes',
+    });
+  });
+
+  test('omits null changed fields from the request body', () async {
+    RequestOptions? sentRequest;
+    final client = _client((options) {
+      sentRequest = options;
+      return _jsonResponse({
+        'serverVersion': 3,
+        'updatedAt': updatedAt.toIso8601String(),
+      }, 200);
+    });
+    addTearDown(client.dio.close);
+
+    await client.push(
+      _outboxItem(
+        changedFieldsJson: jsonEncode({
+          'title': 'Updated title',
+          'status': null,
+          'notes': 'Updated notes',
+        }),
+      ),
+    );
+
+    expect(sentRequest?.data, {
+      'id': 'work-order-1',
+      'operation': 'update',
+      'baseVersion': 2,
+      'title': 'Updated title',
+      'notes': 'Updated notes',
     });
   });
 
@@ -118,7 +150,7 @@ ResponseBody _jsonResponse(Object body, int statusCode) {
   );
 }
 
-OutboxItem _outboxItem() {
+OutboxItem _outboxItem({String? changedFieldsJson}) {
   return OutboxItem(
     id: 1,
     idempotencyKey: 'idempotency-key-1',
@@ -126,7 +158,13 @@ OutboxItem _outboxItem() {
     entityId: 'work-order-1',
     op: 'update',
     baseVersion: 2,
-    changedFieldsJson: jsonEncode({'title': 'Updated title'}),
+    changedFieldsJson:
+        changedFieldsJson ??
+        jsonEncode({
+          'title': 'Updated title',
+          'status': 'open',
+          'notes': 'Updated notes',
+        }),
     status: 'in_flight',
     retryCount: 0,
     createdAt: DateTime.utc(2026, 12, 4),
