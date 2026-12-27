@@ -151,6 +151,98 @@ void main() {
     );
   });
 
+  test('update ack bumps matching pending updates only', () async {
+    await _seedWorkOrder(db, 'wo-update');
+    final updateItem = await _seedOutbox(
+      db,
+      entityId: 'wo-update',
+      baseVersion: 1,
+    );
+    final pendingUpdate = await _seedOutbox(
+      db,
+      entityId: 'wo-update',
+      baseVersion: 1,
+    );
+    final inFlightUpdate = await _seedOutbox(
+      db,
+      entityId: 'wo-update',
+      status: 'in_flight',
+      baseVersion: 1,
+    );
+    final differentBaseUpdate = await _seedOutbox(
+      db,
+      entityId: 'wo-update',
+      baseVersion: 0,
+    );
+
+    await store.completeOutboxItem(
+      updateItem,
+      serverVersion: 2,
+      serverUpdatedAt: DateTime.utc(2026, 12, 4),
+    );
+
+    final updates = await (db.select(
+      db.outboxItems,
+    )..where((row) => row.entityId.equals('wo-update'))).get();
+    expect(
+      updates.singleWhere((row) => row.id == pendingUpdate.id).baseVersion,
+      2,
+    );
+    expect(
+      updates.singleWhere((row) => row.id == inFlightUpdate.id).baseVersion,
+      1,
+    );
+    expect(
+      updates
+          .singleWhere((row) => row.id == differentBaseUpdate.id)
+          .baseVersion,
+      0,
+    );
+  });
+
+  test('chained update acks advance the next update base version', () async {
+    await _seedWorkOrder(db, 'wo-chain');
+    final firstUpdate = await _seedOutbox(
+      db,
+      entityId: 'wo-chain',
+      baseVersion: 1,
+    );
+    await _seedOutbox(db, entityId: 'wo-chain', baseVersion: 1);
+    final thirdUpdate = await _seedOutbox(
+      db,
+      entityId: 'wo-chain',
+      baseVersion: 1,
+    );
+
+    await store.completeOutboxItem(
+      firstUpdate,
+      serverVersion: 2,
+      serverUpdatedAt: DateTime.utc(2026, 12, 4),
+    );
+
+    var pending = await (db.select(
+      db.outboxItems,
+    )..where((row) => row.entityId.equals('wo-chain'))).get();
+    final secondUpdate = pending.singleWhere((row) => row.id != thirdUpdate.id);
+    expect(secondUpdate.baseVersion, 2);
+    expect(
+      pending.singleWhere((row) => row.id == thirdUpdate.id).baseVersion,
+      2,
+    );
+
+    await store.completeOutboxItem(
+      secondUpdate,
+      serverVersion: 3,
+      serverUpdatedAt: DateTime.utc(2026, 12, 4, 0, 1),
+    );
+
+    pending = await (db.select(
+      db.outboxItems,
+    )..where((row) => row.entityId.equals('wo-chain'))).get();
+    expect(pending.single.id, thirdUpdate.id);
+    expect(pending.single.baseVersion, 3);
+  });
+
   test(
     'backs off to poison at retry cap and poisons permanent failures',
     () async {
