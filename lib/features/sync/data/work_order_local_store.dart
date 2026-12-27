@@ -371,17 +371,17 @@ class WorkOrderLocalStore {
               ))
               .get();
       if (hasPendingWork.isNotEmpty) {
-        if (item.op == 'create') {
+        if (item.op == 'create' || item.op == 'update') {
           for (final pendingItem in hasPendingWork) {
             if (pendingItem.status == 'pending' &&
                 pendingItem.op == 'update' &&
-                pendingItem.baseVersion == 0) {
+                pendingItem.baseVersion == item.baseVersion) {
               await (_db.update(_db.outboxItems)..where(
                     (row) =>
                         row.id.equals(pendingItem.id) &
                         row.status.equals('pending') &
                         row.op.equals('update') &
-                        row.baseVersion.equals(0),
+                        row.baseVersion.equals(item.baseVersion),
                   ))
                   .write(
                     OutboxItemsCompanion(baseVersion: Value(serverVersion)),
