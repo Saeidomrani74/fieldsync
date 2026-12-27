@@ -64,6 +64,93 @@ void main() {
     expect(await db.select(db.outboxItems).get(), isEmpty);
   });
 
+  test('create ack bumps all stale pending update base versions', () async {
+    await _seedWorkOrder(db, 'wo-create');
+    final createItem = await _seedOutbox(
+      db,
+      entityId: 'wo-create',
+      op: 'create',
+      baseVersion: 0,
+    );
+    final firstUpdate = await _seedOutbox(
+      db,
+      entityId: 'wo-create',
+      baseVersion: 0,
+    );
+    final secondUpdate = await _seedOutbox(
+      db,
+      entityId: 'wo-create',
+      baseVersion: 0,
+    );
+    final currentVersionUpdate = await _seedOutbox(
+      db,
+      entityId: 'wo-create',
+      baseVersion: 3,
+    );
+
+    await store.completeOutboxItem(
+      createItem,
+      serverVersion: 4,
+      serverUpdatedAt: DateTime.utc(2026, 12, 4),
+    );
+
+    final updates = await (db.select(
+      db.outboxItems,
+    )..where((row) => row.entityId.equals('wo-create'))).get();
+    expect(
+      updates
+          .where((row) => row.id == firstUpdate.id || row.id == secondUpdate.id)
+          .map((row) => row.baseVersion),
+      [4, 4],
+    );
+    expect(
+      updates
+          .singleWhere((row) => row.id == currentVersionUpdate.id)
+          .baseVersion,
+      3,
+    );
+  });
+
+  test('create ack leaves in-flight and non-update rows unchanged', () async {
+    await _seedWorkOrder(db, 'wo-create');
+    final createItem = await _seedOutbox(
+      db,
+      entityId: 'wo-create',
+      op: 'create',
+      baseVersion: 0,
+    );
+    final inFlightUpdate = await _seedOutbox(
+      db,
+      entityId: 'wo-create',
+      status: 'in_flight',
+      baseVersion: 0,
+    );
+    final pendingDelete = await _seedOutbox(
+      db,
+      entityId: 'wo-create',
+      op: 'delete',
+      baseVersion: 0,
+    );
+
+    await store.completeOutboxItem(
+      createItem,
+      serverVersion: 4,
+      serverUpdatedAt: DateTime.utc(2026, 12, 4),
+    );
+
+    final updates = await (db.select(
+      db.outboxItems,
+    )..where((row) => row.entityId.equals('wo-create'))).get();
+    expect(
+      updates.singleWhere((row) => row.id == inFlightUpdate.id).baseVersion,
+      0,
+    );
+    expect(
+      updates.singleWhere((row) => row.id == pendingDelete.id).baseVersion,
+      0,
+    );
+  });
+
   test(
     'backs off to poison at retry cap and poisons permanent failures',
     () async {
@@ -272,6 +359,8 @@ Future<OutboxItem> _seedOutbox(
   required String entityId,
   Map<String, String> fields = const {'title': 'Changed title'},
   String status = 'pending',
+  String op = 'update',
+  int baseVersion = 1,
 }) async {
   final existingItems = await db.select(db.outboxItems).get();
   final id = await db
@@ -281,8 +370,8 @@ Future<OutboxItem> _seedOutbox(
           idempotencyKey: 'key-$entityId-${existingItems.length}',
           entityType: 'work_order',
           entityId: entityId,
-          op: 'update',
-          baseVersion: 1,
+          op: op,
+          baseVersion: baseVersion,
           changedFieldsJson: jsonEncode(fields),
           status: Value(status),
           createdAt: DateTime.utc(2026, 12, 4),
