@@ -371,6 +371,24 @@ class WorkOrderLocalStore {
               ))
               .get();
       if (hasPendingWork.isNotEmpty) {
+        if (item.op == 'create') {
+          for (final pendingItem in hasPendingWork) {
+            if (pendingItem.status == 'pending' &&
+                pendingItem.op == 'update' &&
+                pendingItem.baseVersion == 0) {
+              await (_db.update(_db.outboxItems)..where(
+                    (row) =>
+                        row.id.equals(pendingItem.id) &
+                        row.status.equals('pending') &
+                        row.op.equals('update') &
+                        row.baseVersion.equals(0),
+                  ))
+                  .write(
+                    OutboxItemsCompanion(baseVersion: Value(serverVersion)),
+                  );
+            }
+          }
+        }
         await (_db.update(_db.workOrders)
               ..where((row) => row.id.equals(item.entityId)))
             .write(const WorkOrdersCompanion(syncState: Value('pending')));
