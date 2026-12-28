@@ -42,6 +42,9 @@ public sealed class HealthEndpointTests
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
                 {
                     builder.UseSetting("ConnectionStrings:Default", "Host=127.0.0.1;Port=5432;Database=test;Username=test;Password=test");
+                    builder.UseSetting("Jwt:Issuer", "FieldSync.Api.Tests");
+                    builder.UseSetting("Jwt:Audience", "FieldSync.Client.Tests");
+                    builder.UseSetting("Jwt:SigningKey", "health-test-signing-key-must-be-at-least-32-characters");
                     builder.ConfigureServices(services =>
                     {
                         services.RemoveAll<IDatabaseHealthProbe>();

@@ -32,7 +32,12 @@ public sealed class WorkOrderSyncEndpointTests : IAsyncLifetime
     {
         await _postgres.StartAsync();
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            builder.UseSetting("ConnectionStrings:Default", _postgres.GetConnectionString()));
+        {
+            builder.UseSetting("ConnectionStrings:Default", _postgres.GetConnectionString());
+            builder.UseSetting("Jwt:Issuer", Issuer);
+            builder.UseSetting("Jwt:Audience", Audience);
+            builder.UseSetting("Jwt:SigningKey", SigningKey);
+        });
         _client = _factory.CreateClient();
 
         await using var scope = _factory.Services.CreateAsyncScope();

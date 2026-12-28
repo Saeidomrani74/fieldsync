@@ -15,5 +15,21 @@ services:
       timeout: 3s
       retries: 10
 
+  api:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=${DB_NAME};Username=${DB_USER};Password=${DB_PASSWORD}"
+      Jwt__Issuer: ${JWT_ISSUER:-FieldSync.Api}
+      Jwt__Audience: ${JWT_AUDIENCE:-FieldSync.Client}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   db_data:
