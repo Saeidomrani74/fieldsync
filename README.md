@@ -33,40 +33,64 @@ See [ADR-001: State management](docs/adr/001-state-management.md).
 
 ## Stack
 
-- Flutter and Dart
-- Bloc and `flutter_bloc`
-- `bloc_concurrency`
-- `get_it`
-- Equatable
-- GitHub Actions for CI
+- **Client:** Flutter 3.47.7, Dart 3.13.5, Bloc (`flutter_bloc`), `bloc_concurrency`, `get_it`, Equatable, Dio, Drift, `go_router`, SignalR client (`signalr_hub`)
+- **Server:** ASP.NET Core (.NET 10 LTS), SignalR, PostgreSQL 18
+- **Infrastructure & CI:** Docker Compose (`db` + `api`), GitHub Actions
 
 ## Setup
+
+### Server (Docker Compose)
+
+Copy `.env.example` to `.env` and set `JWT_SIGNING_KEY` to a local development key of at least 32 characters. `JWT_ISSUER` and `JWT_AUDIENCE` are optional; Compose provides defaults.
+
+```powershell
+Copy-Item .env.example .env
+```
+
+```powershell
+docker compose up -d --build
+```
+
+Starts PostgreSQL 18 (`db`) and the API (`api`). Verify health at `/health` (HTTP 200).
+
+### Client
 
 ```powershell
 flutter pub get
 flutter run
 ```
 
-## Status
+## Status (as of 2026-12-28)
 
 | Feature | Status |
 | --- | --- |
-| Login + refresh | not started |
-| Offline create/edit via outbox | not started |
-| Delta sync + conflicts | not started |
-| Sync status UI | implemented with a fake repository |
-| Realtime | not started |
+| Login + refresh | implemented and tested (JWT + SHA-256 refresh token hashing, single-flight refresh) |
+| Offline create/edit via outbox | implemented and tested (Drift persistence, coalescing, baseVersion chaining) |
+| Delta sync + conflicts | implemented and tested (field versions, Idempotency-Key, per-entity FIFO push worker) |
+| Sync status UI | implemented (live Drift stream watcher + presentation-only form sheet) |
+| Realtime | implemented (SignalR SyncHint wake-up + delta pull catch-up from seq) |
 
 ## Known limits
 
-- The backend is undecided; ADR-002 is open.
-- The current repository is a fake implementation and does not persist data or communicate with a backend.
-- Login, refresh, offline outbox operations, delta synchronization, conflict handling, and realtime updates are not implemented.
-- The app currently does not start the repository status watcher from `main.dart`.
-- iOS has not been tested.
+- Android only (tested manually on a Poco F5, Android 15); iOS has not been tested.
+- The v0.1.0 APK on the Releases page predates the server and sync integration work (PR #26–#37).
+- Production hosting, TLS termination, and secret management are out of scope for this local Compose setup.
 
-A v0.1.0 APK is available on the [Releases page](https://github.com/Saeidomrani74/fieldsync/releases).
+## Not built
+
+- iOS build and testing
+- Production deployment / managed database setup
+- Push notifications and file/photo attachments
+
+## Docs
+
+- [ADR-001: State management](docs/adr/001-state-management.md)
+- [ADR-002: Server architecture](docs/adr/002-server-architecture.md)
+- [Sync protocol](docs/SYNC.md)
+- [Performance notes](docs/PERF.md)
 
 ## Testing
 
-Run manually on a Poco F5 with Android 15. CI builds on a clean machine. Unit and widget tests run in CI. iOS is not tested.
+- Client: 85/85 unit and widget tests passing (`flutter test`).
+- Server: 9/9 integration tests passing (`dotnet test` with `WebApplicationFactory`).
+- Manual: Smoke-tested on a Poco F5 with Android 15. CI builds and runs tests on a clean machine. iOS is not tested.
