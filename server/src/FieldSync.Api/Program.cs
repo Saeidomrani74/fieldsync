@@ -22,12 +22,6 @@ builder.Services.AddScoped<IDatabaseHealthProbe, EfDatabaseHealthProbe>();
 
 
 
-builder.WebHost.UseSetting("Jwt:Issuer", "FieldSync.Api.Tests");
-builder.WebHost.UseSetting("Jwt:Audience", "FieldSync.Client.Tests");
-builder.WebHost.UseSetting("Jwt:SigningKey", "saeidomranikheyrabadsaeidomranik");
-
-
-
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddOptions<JwtOptions>()
     .BindConfiguration(JwtOptions.SectionName)
